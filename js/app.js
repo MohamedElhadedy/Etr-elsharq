@@ -244,27 +244,34 @@
   }
 
   /* ---------- طابور الطلبات (إرسال في الخلفية + إعادة محاولة) ---------- */
-  var PKEY = 'atr_pending_v1', flushing = false;
+  try { localStorage.removeItem('atr_pending_v1'); } catch (e) { }
+  var PKEY = 'atr_pending_v2', flushing = false;
   function getPending() { try { return JSON.parse(localStorage.getItem(PKEY) || '[]'); } catch (e) { return []; } }
   function setPending(a) { try { localStorage.setItem(PKEY, JSON.stringify(a)); } catch (e) { } }
   function addPending(o) { var a = getPending(); a.push(o); setPending(a); }
   function postOrder(o) {
     var fd = new FormData(); o.entries.forEach(function (e) { fd.append(e[0], e[1]); });
-    var ctl = window.AbortController ? new AbortController() : null, to = setTimeout(function () { ctl && ctl.abort(); }, 25000);
-    return fetch(CFG.orderEndpoint, { method: 'POST', body: fd, headers: { Accept: 'application/json' }, keepalive: false, signal: ctl ? ctl.signal : undefined })
-      .then(function (r) { clearTimeout(to); if (!r.ok) throw new Error('http ' + r.status); return r.json().catch(function () { return {}; }); })
-      .then(function (j) { if (j && j.success === 'false') throw new Error('rejected'); });
+    return fetch(CFG.orderEndpoint, { method: 'POST', body: fd, headers: { Accept: 'application/json' } })
+      .then(function (r) { if (!r.ok) throw new Error('http ' + r.status); });
   }
+  /* إرسال مرة واحدة فقط لكل طلب: بنعلّم الطلب "بدأ" قبل الإرسال عشان ما يتكررش على الإيميل،
+     ولا نعيد المحاولة إلا لو فشل بسرعة (يعني النت مقطوع فعلاً ومفيش طلب خرج). */
   function flushPending() {
-    if (flushing) return; var list = getPending(); if (!list.length) return; flushing = true;
-    var o = list[0];
+    if (flushing) return;
+    var list = getPending().filter(function (x) { return !x.started || (Date.now() - x.started) > 0 && x.retry; });
+    // طلبات بدأت قبل كده ومعرفناش نتيجتها: نعتبرها اتبعتت ونشيلها حتى لا تتكرر
+    setPending(getPending().filter(function (x) { return !x.started || x.retry; }));
+    if (!list.length) return;
+    var o = getPending()[0]; if (!o) return; flushing = true;
+    var t0 = Date.now(); o.started = t0; o.retry = false;
+    setPending(getPending().map(function (x) { return x.id === o.id ? o : x; }));
     postOrder(o).then(function () {
       setPending(getPending().filter(function (x) { return x.id !== o.id; })); flushing = false; flushPending();
     }).catch(function () {
-      flushing = false; o.tries = (o.tries || 0) + 1;
-      setPending(getPending().map(function (x) { return x.id === o.id ? o : x; }));
-      if (o.tries === 2) { toast('الطلب ' + o.id + ' لسه ماوصلناش، ابعته واتساب للتأكيد', 'err'); }
-      if (o.tries < 4) setTimeout(flushPending, 8000 * o.tries);
+      flushing = false;
+      var fast = (Date.now() - t0) < 6000; o.tries = (o.tries || 0) + 1;
+      if (fast && o.tries < 3) { o.retry = true; setPending(getPending().map(function (x) { return x.id === o.id ? o : x; })); setTimeout(flushPending, 6000 * o.tries); }
+      else { toast('تأكد إن الطلب ' + o.id + ' وصلنا، ولو ماوصلش ابعته واتساب', 'err'); }
     });
   }
   window.addEventListener('online', flushPending);
