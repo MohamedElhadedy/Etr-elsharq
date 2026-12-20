@@ -226,30 +226,51 @@
 
   var sending = false;
   function sendOrder() {
-    if (sending || !cart.length) return;
+    if (!cart.length) return;
     var v = validate(); if (!v) { toast('راجع البيانات المطلوبة', 'err'); return; }
     var id = orderId(), sub = subtotal(), sh = shipping(sub), tot = sub + sh;
-    var fd = new FormData();
-    fd.append('_subject', 'طلب جديد #' + id + ' - عطر الشرق');
-    fd.append('_captcha', 'false'); fd.append('_template', 'table'); fd.append('_honey', '');
-    fd.append('رقم_الطلب', id); fd.append('الاسم', form.name.trim()); fd.append('الموبايل', v.phone);
-    fd.append('المحافظة', form.gov); fd.append('العنوان', form.address.trim()); fd.append('طريقة_الدفع', payLabel());
-    fd.append('ملاحظات', form.notes.trim() || '—');
-    cart.forEach(function (it, i) { fd.append('صنف_' + (i + 1), lineText(it)); });
-    fd.append('عدد_القطع', count()); fd.append('المجموع_الفرعي', money(sub));
-    fd.append('الشحن', CFG.shippingFee ? money(sh) : CFG.shippingNote); fd.append('الإجمالي', money(tot));
-    var btn = $('#sendBtn'), old = btn.innerHTML; sending = true; btn.disabled = true; btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> جارى الإرسال…';
-    var snapshot = { id: id, tot: tot, name: form.name.trim() };
-    fetch(CFG.orderEndpoint, { method: 'POST', body: fd, headers: { Accept: 'application/json' } })
-      .then(function (r) { if (!r.ok) throw new Error('http ' + r.status); return r.json().catch(function () { return {}; }); })
-      .then(function (j) { if (j && j.success === 'false') throw new Error('rejected'); done(snapshot); })
-      .catch(function () {
-        sending = false; btn.disabled = false; btn.innerHTML = old;
-        toast('تعذّر الإرسال، جرّب تاني أو ابعت الطلب واتساب', 'err');
-      });
+    var entries = [
+      ['_subject', 'طلب جديد #' + id + ' - عطر الشرق'], ['_captcha', 'false'], ['_template', 'table'], ['_honey', ''],
+      ['رقم_الطلب', id], ['الاسم', form.name.trim()], ['الموبايل', v.phone], ['المحافظة', form.gov], ['العنوان', form.address.trim()],
+      ['طريقة_الدفع', payLabel()], ['ملاحظات', form.notes.trim() || '—']
+    ];
+    cart.forEach(function (it, i) { entries.push(['صنف_' + (i + 1), lineText(it)]); });
+    entries.push(['عدد_القطع', String(count())], ['المجموع_الفرعي', money(sub)], ['الشحن', CFG.shippingFee ? money(sh) : CFG.shippingNote], ['الإجمالي', money(tot)]);
+    var snapshot = { id: id, tot: tot, name: form.name.trim(), wa: waText(true) };
+    /* نحفظ الطلب أولاً ثم نعرض رسالة الشكر فوراً، والإرسال يتم في الخلفية مع إعادة محاولة تلقائية */
+    addPending({ id: id, entries: entries, wa: snapshot.wa });
+    done(snapshot);
+    flushPending();
   }
+
+  /* ---------- طابور الطلبات (إرسال في الخلفية + إعادة محاولة) ---------- */
+  var PKEY = 'atr_pending_v1', flushing = false;
+  function getPending() { try { return JSON.parse(localStorage.getItem(PKEY) || '[]'); } catch (e) { return []; } }
+  function setPending(a) { try { localStorage.setItem(PKEY, JSON.stringify(a)); } catch (e) { } }
+  function addPending(o) { var a = getPending(); a.push(o); setPending(a); }
+  function postOrder(o) {
+    var fd = new FormData(); o.entries.forEach(function (e) { fd.append(e[0], e[1]); });
+    var ctl = window.AbortController ? new AbortController() : null, to = setTimeout(function () { ctl && ctl.abort(); }, 25000);
+    return fetch(CFG.orderEndpoint, { method: 'POST', body: fd, headers: { Accept: 'application/json' }, keepalive: false, signal: ctl ? ctl.signal : undefined })
+      .then(function (r) { clearTimeout(to); if (!r.ok) throw new Error('http ' + r.status); return r.json().catch(function () { return {}; }); })
+      .then(function (j) { if (j && j.success === 'false') throw new Error('rejected'); });
+  }
+  function flushPending() {
+    if (flushing) return; var list = getPending(); if (!list.length) return; flushing = true;
+    var o = list[0];
+    postOrder(o).then(function () {
+      setPending(getPending().filter(function (x) { return x.id !== o.id; })); flushing = false; flushPending();
+    }).catch(function () {
+      flushing = false; o.tries = (o.tries || 0) + 1;
+      setPending(getPending().map(function (x) { return x.id === o.id ? o : x; }));
+      if (o.tries === 2) { toast('الطلب ' + o.id + ' لسه ماوصلناش، ابعته واتساب للتأكيد', 'err'); }
+      if (o.tries < 4) setTimeout(flushPending, 8000 * o.tries);
+    });
+  }
+  window.addEventListener('online', flushPending);
+
   function done(s) {
-    sending = false; cart = []; save(); renderBadge(); form.notes = ''; closeDrawer();
+    cart = []; save(); renderBadge(); form.notes = ''; closeDrawer();
     setTimeout(function () {
       openModal('<div class="success"><div class="ok"><i class="fas fa-check"></i></div><h3 style="padding:0;color:var(--txt)">تم إرسال طلبك بنجاح!</h3>' +
         '<div class="oid">' + esc(s.id) + '</div><p>شكراً ليك يا ' + esc(s.name) + ' ❤️<br>إجمالي الطلب <b style="color:var(--gold)">' + money(s.tot) + '</b><br>فريقنا هيتواصل معاك قريب لتأكيد الشحن والدفع.</p>' +
@@ -526,6 +547,6 @@
   window.addEventListener('storage', function (e) { if (e.key === KEY) { load(); renderBadge(); if (drawer.classList.contains('open')) renderDrawer(); } });
 
   /* ---------- init ---------- */
-  load(); renderPage(); renderBadge(); observers();
+  load(); renderPage(); renderBadge(); observers(); setTimeout(flushPending, 1500);
   window.ATR = { openPicker: openPicker, cart: function () { return cart.slice(); }, subtotal: subtotal };
 })();
