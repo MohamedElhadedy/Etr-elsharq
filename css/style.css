@@ -412,3 +412,17 @@ body.lock .fab,body.lock .cart-bar{display:none!important}
   .nav.open{z-index:60}
   .header.menu-open{backdrop-filter:none}
 }
+
+/* ---- نفذت الكمية + شريط الإعلان ---- */
+.announce{position:fixed;inset:0 0 auto 0;z-index:55;background:linear-gradient(90deg,var(--gold),#f0cf6a);color:#1a1405;text-align:center;font-weight:800;font-size:.92rem;padding:6px 14px;line-height:1.5}
+.header{top:var(--ann,0px)!important}
+body.has-ann .hero{padding-top:calc(110px + var(--ann,0px))}
+.is-sold .pic img,.best.is-sold img{filter:grayscale(1) brightness(.55)}
+.best.is-sold .cap span{background:#555;color:#bbb}
+.best.is-sold .num{background:var(--err);color:#fff}
+.pcard.is-sold{opacity:.85}
+.pitem.sold{opacity:.5;cursor:not-allowed;text-decoration:line-through}
+.pitem.sold em{font-style:normal;font-size:.72rem;color:var(--err);text-decoration:none}
+.ac-item.sold{opacity:.55;cursor:not-allowed}
+.ac-item.sold small{color:var(--err)}
+.btn:disabled{opacity:.55}
