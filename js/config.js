@@ -28,7 +28,8 @@ window.ATR_CONFIG = {
      { id: "cod", label: "الدفع عند الاستلام", icon: "fa-hand-holding-usd" }          */
   payments: [
     { id: "vodafone", label: "فودافون كاش", number: "01028278500", icon: "fa-mobile-alt" },
-    { id: "instapay", label: "إنستا باي",   number: "01028278500", icon: "fa-university" }
+    { id: "instapay", label: "إنستا باي",   number: "01028278500", icon: "fa-university" },
+    { id: "cod",      label: "الدفع عند الاستلام", icon: "fa-hand-holding-usd" }
   ],
 
   /* ---------- الأحجام والأسعار ---------- */
