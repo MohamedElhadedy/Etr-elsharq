@@ -400,13 +400,13 @@
     var cat = DATA.categories.filter(function (c) { return c.id === id; })[0]; if (!cat) return;
     var items = cat.items;
     function list(q) {
-      var nq = norm(q), arr = nq ? items.filter(function (n) { return norm(n).indexOf(nq) > -1; }) : items;
+      var nq = norm(q), arr = nq ? items.filter(function (n) { return norm(n).indexOf(nq) > -1; }) : items; if (arr.length > 150) arr = arr.slice(0, 150);
       return arr.length ? arr.map(function (n) { var sd = isSold(n, id); return '<button class="pitem' + (sd ? ' sold' : '') + '" data-n="' + esc(n) + '"' + (sd ? ' disabled' : '') + '><span>' + esc(n) + '</span>' + (sd ? '<em>نفذت</em>' : '<i class="fas fa-plus"></i>') + '</button>'; }).join('') : '<div class="more-hint" style="grid-column:1/-1">مفيش نتائج — جرّب كلمة تانية</div>';
     }
     openModal('<h3>' + esc(cat.modalTitle) + '</h3><p class="sub">' + items.length + ' عطر — اضغط على العطر لإضافته.</p>' +
       '<div class="cat-search"><input id="catQ" type="search" placeholder="ابحث داخل القسم…" autocomplete="off"></div><div class="plist" id="plist">' + list('') + '</div>', true);
     var inp = $('#catQ'), pl = $('#plist');
-    inp.addEventListener('input', function () { pl.innerHTML = list(inp.value); });
+    var ct; inp.addEventListener('input', function () { clearTimeout(ct); ct = setTimeout(function () { pl.innerHTML = list(inp.value); }, 140); });
     modalBox.onclick = function (e) {
       if (e.target.closest('[data-mclose]')) return closeModal();
       var b = e.target.closest('.pitem'); if (b && !b.disabled) openPicker({ name: b.dataset.n, onBack: function () { openCategory(id); } });
@@ -576,8 +576,10 @@
 
   /* ---------- بيانات لوحة التحكم (Firebase) ---------- */
   function num(x) { return x !== '' && x != null && !isNaN(x) && +x >= 0; }
-  function applyCloud(d) {
+  var lastSig = '';
+  function applyCloud(d, skipRender) {
     if (!d) return;
+    var sig = JSON.stringify(d); if (sig === lastSig) return; lastSig = sig;
     var st = d.settings;
     if (d.perfumes && d.perfumes.length) {
       setCatalog(d.perfumes);
@@ -592,8 +594,10 @@
       if (num(st.freeShippingFrom)) CFG.freeShippingFrom = +st.freeShippingFrom;
       buildOptions(); announce(st);
     }
+    cart = cart.filter(valid); save();
+    if (skipRender) return;
     renderPage(); $$('.reveal').forEach(function (x) { x.classList.add('in'); });
-    cart = cart.filter(valid); save(); renderBadge(); renderDrawer();
+    renderBadge(); renderDrawer();
   }
   function announce(st) {
     var el = $('#announce'); if (!el) return;
@@ -604,7 +608,21 @@
   }
 
   /* ---------- init ---------- */
-  load(); renderPage(); renderBadge(); observers(); setTimeout(flushPending, 1500);
-  if (window.ATR_CLOUD && ATR_CLOUD.enabled) ATR_CLOUD.load().then(applyCloud).catch(function () { });
+  load();
+  var cc = window.ATR_CLOUD && ATR_CLOUD.enabled ? ATR_CLOUD.cached() : null;
+  if (cc) applyCloud(cc.d, true);           /* نطبّق آخر نسخة محفوظة قبل أول رسم: بدون وميض ولا إعادة رسم */
+  renderPage(); renderBadge(); observers(); setTimeout(flushPending, 3000);
+  function whenIdle(fn) {
+    function go() { (window.requestIdleCallback || function (f) { setTimeout(f, 800); })(fn, { timeout: 4000 }); }
+    if (document.readyState === 'complete') go(); else window.addEventListener('load', go);
+  }
+  /* Firebase يتحمّل بعد اكتمال الصفحة فقط، وفقط لو الكاش قديم أو غير موجود */
+  if (window.ATR_CLOUD && ATR_CLOUD.enabled && (!cc || cc.stale)) whenIdle(function () { ATR_CLOUD.load().then(applyCloud).catch(function () { }); });
+  /* الفيديو: بعد التحميل، وعلى الشاشات الكبيرة فقط وبدون توفير بيانات */
+  whenIdle(function () {
+    var v = $('#heroVideo'), sv = navigator.connection && navigator.connection.saveData;
+    if (!v || reduce || sv || window.innerWidth < 900) return;
+    v.src = v.dataset.src; v.play().catch(function () { });
+  });
   window.ATR = { openPicker: openPicker, cart: function () { return cart.slice(); }, subtotal: subtotal };
 })();

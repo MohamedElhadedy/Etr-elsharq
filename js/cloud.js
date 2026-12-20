@@ -28,8 +28,8 @@
 
   /* ---------- الكتالوج (مع كاش 5 دقايق لتقليل القراءات) ---------- */
   var CK = 'atr_catalog_v1', TTL = 5 * 60 * 1000;
+  function cached() { try { var c = JSON.parse(localStorage.getItem(CK) || 'null'); return c && c.d ? { d: c.d, stale: Date.now() - c.t >= TTL } : null; } catch (e) { return null; } }
   function load() {
-    try { var c = JSON.parse(localStorage.getItem(CK) || 'null'); if (c && Date.now() - c.t < TTL) return Promise.resolve(c.d); } catch (e) { }
     return init().then(function (db) {
       return Promise.all([db.collection('catalog').doc('perfumes').get(), db.collection('catalog').doc('settings').get(), db.collection('copy').get()]).then(function (r) {
         var d = { perfumes: null, settings: null, copy: [] };
@@ -63,5 +63,5 @@
   window.addEventListener('online', flush);
   setTimeout(flush, 2500);
 
-  window.ATR_CLOUD = { enabled: enabled, load: load, saveOrder: saveOrder };
+  window.ATR_CLOUD = { enabled: enabled, load: load, cached: cached, saveOrder: saveOrder };
 })();
